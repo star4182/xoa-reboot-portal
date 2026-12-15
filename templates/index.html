@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XOA 虚拟机应急运维台 · 业务运维</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <!-- LDAP 登录门禁 -->
+  <section id="loginGate" class="login-gate hidden">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1>XOA 虚拟机应急运维台</h1>
+          <p class="subtitle">请使用企业 LDAP 账号验证身份后操作</p>
+        </div>
+      </div>
+
+      <form id="loginForm" class="login-form">
+        <div class="form-group">
+          <label for="loginUsername">LDAP 账号（uid / cn）</label>
+          <input id="loginUsername" type="text" placeholder="请输入 LDAP 账号" autocomplete="username" required />
+        </div>
+
+        <div class="form-group">
+          <label for="loginPassword">密码</label>
+          <input id="loginPassword" type="password" placeholder="请输入 LDAP 密码" autocomplete="current-password" required />
+        </div>
+
+        <div id="loginError" class="modal-error hidden"></div>
+
+        <button id="loginSubmitBtn" class="btn btn-primary btn-block" type="submit">验证并进入控制台</button>
+      </form>
+
+      <div class="login-foot">
+        仅限授权运维人员访问 · 所有开机与强制重启操作均记录 LDAP 实名审计日志
+      </div>
+    </div>
+  </section>
+
+  <!-- 控制台主体 -->
+  <div id="consoleShell" class="app-shell hidden">
+    <!-- 顶部栏 -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1>XOA 虚拟机应急运维台</h1>
+          <p class="subtitle">OOM 死机强制重启 / 关机虚拟机开机 · LDAP 实名审计</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div id="healthBadge" class="health-badge checking" title="XOA API 连接状态">
+          <span class="dot"></span>
+          <span id="healthText">检测 XOA 连接...</span>
+        </div>
+
+        <div id="userChip" class="user-chip" title="当前已验证身份">
+          <span class="user-avatar" id="userAvatar">U</span>
+          <span id="userDisplay">未登录</span>
+        </div>
+
+        <button id="auditBtn" class="btn btn-secondary" type="button">
+          审计日志
+          <span id="auditCountBadge" class="mini-count">0</span>
+        </button>
+
+        <button id="refreshBtn" class="btn btn-primary" type="button">
+          刷新列表
+        </button>
+
+        <button id="logoutBtn" class="btn btn-secondary hidden" type="button">
+          退出
+        </button>
+      </div>
+    </header>
+
+    <!-- 提示横幅 -->
+    <div id="alertBanner" class="alert-banner hidden"></div>
+
+    <!-- 工具栏：统计与搜索 -->
+    <section class="toolbar">
+      <div class="filter-pills" id="stateFilterGroup">
+        <button class="pill active" data-state="ALL" type="button">
+          全部 <span id="countAll" class="pill-num">0</span>
+        </button>
+        <button class="pill" data-state="Running" type="button">
+          运行中 <span id="countRunning" class="pill-num">0</span>
+        </button>
+        <button class="pill" data-state="Halted" type="button">
+          已关机 / 可开机 <span id="countHalted" class="pill-num">0</span>
+        </button>
+        <button class="pill" data-state="Other" type="button">
+          其他状态 <span id="countOther" class="pill-num">0</span>
+        </button>
+      </div>
+
+      <div class="search-wrap">
+        <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35" stroke-linecap="round"/>
+        </svg>
+        <input
+          id="searchInput"
+          type="text"
+          placeholder="搜索 VM IP、主机名、物理机 IP、UUID 或标签（支持空格/逗号分隔多个 IP）"
+          autocomplete="off"
+        />
+        <button id="clearSearchBtn" class="clear-btn hidden" type="button" title="清空搜索">✕</button>
+      </div>
+    </section>
+
+    <!-- 主表格 -->
+    <main class="table-card">
+      <div class="table-meta">
+        <span id="tableSummary">正在加载虚拟机列表...</span>
+        <span class="table-tip">提示：OOM 死机请先点「Ping」确认失联再「强制重启」；已关机虚拟机可直接点击「开机」。</span>
+      </div>
+
+      <div class="table-scroll">
+        <table class="vm-table">
+          <thead>
+            <tr>
+              <th style="width: 24%;">虚拟机名称 / 描述</th>
+              <th style="width: 22%;">虚拟机 IP 与连通性</th>
+              <th style="width: 16%;">所属物理机</th>
+              <th style="width: 10%;">规格</th>
+              <th style="width: 10%;">电源状态</th>
+              <th style="width: 18%; text-align: right;">应急操作</th>
+            </tr>
+          </thead>
+          <tbody id="vmTableBody">
+            <tr>
+              <td colspan="6" class="empty-cell">正在从 XOA 拉取虚拟机列表...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+
+  <!-- 二次确认与执行进度弹窗 -->
+  <div id="actionModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="modalTitle">确认操作</h2>
+          <p id="modalSubtitle" class="modal-subtitle"></p>
+        </div>
+        <button id="modalCloseBtn" class="icon-btn" type="button" aria-label="关闭">✕</button>
+      </div>
+
+      <div id="modalBodyForm" class="modal-body">
+        <div id="dangerNotice" class="danger-notice"></div>
+
+        <div class="target-summary">
+          <div class="kv-row">
+            <span class="kv-label">虚拟机名称</span>
+            <span id="confirmVmName" class="kv-val mono"></span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-label">IP 地址</span>
+            <span id="confirmVmIps" class="kv-val mono"></span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-label">所属物理机</span>
+            <span id="confirmVmHost" class="kv-val mono"></span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-label">当前状态 / UUID</span>
+            <span id="confirmVmMeta" class="kv-val mono"></span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="modalOperator">操作人（LDAP 已验证身份）<span class="req">*</span></label>
+          <input id="modalOperator" type="text" maxlength="60" />
+        </div>
+
+        <div class="form-group">
+          <label for="modalReason">操作原因 <span class="req">*</span></label>
+          <div id="reasonChips" class="reason-chips"></div>
+          <input id="modalReason" type="text" placeholder="请简述故障现象或变更单号" maxlength="120" />
+        </div>
+
+        <div class="form-group">
+          <label for="modalConfirmInput">
+            防误触校验：请输入目标 <strong id="confirmExpectedHint"></strong> 以确认 <span class="req">*</span>
+          </label>
+          <input id="modalConfirmInput" type="text" placeholder="输入准确的 IP 地址或虚拟机名称" autocomplete="off" />
+        </div>
+
+        <div id="modalError" class="modal-error hidden"></div>
+      </div>
+
+      <!-- 执行结果与任务追踪区域 -->
+      <div id="modalBodyProgress" class="modal-body hidden">
+        <div class="progress-box">
+          <div class="progress-status">
+            <span id="progressSpinner" class="spinner"></span>
+            <div>
+              <div id="progressHeadline" class="progress-headline">正在下发指令...</div>
+              <div id="progressSubline" class="progress-subline"></div>
+            </div>
+          </div>
+
+          <div class="progress-meta" id="progressMeta"></div>
+
+          <div class="progress-actions">
+            <button id="postPingBtn" class="btn btn-secondary hidden" type="button">Ping 检测是否恢复</button>
+            <span id="postPingResult" class="ping-inline"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="modalCancelBtn" class="btn btn-secondary" type="button">取消</button>
+        <button id="modalSubmitBtn" class="btn btn-danger" type="button">确认执行</button>
+        <button id="modalDoneBtn" class="btn btn-primary hidden" type="button">完成并关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 审计日志抽屉 -->
+  <aside id="auditDrawer" class="drawer-backdrop hidden" aria-label="操作审计日志">
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <div>
+          <h2>操作审计日志</h2>
+          <p class="subtitle">最近 100 条登录与虚拟机操作记录</p>
+        </div>
+        <div class="drawer-actions">
+          <button id="refreshAuditBtn" class="btn btn-secondary btn-sm" type="button">刷新</button>
+          <button id="closeAuditBtn" class="icon-btn" type="button" aria-label="关闭">✕</button>
+        </div>
+      </div>
+      <div id="auditList" class="drawer-body">
+        <div class="empty-cell">暂无操作记录</div>
+      </div>
+    </div>
+  </aside>
+
+  <script>
+    window.PORTAL_CONFIG = {
+      allowedActions: {{ allowed_actions | tojson }},
+      actionLabels: {{ action_labels | tojson }},
+      ldapEnabled: {{ ldap_enabled | tojson }}
+    };
+  </script>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

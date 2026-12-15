@@ -1,0 +1,40 @@
+{
+  "xoa_url": "http://10.30.202.201",
+  "xoa_token": "YOUR_XOA_REST_API_TOKEN",
+  "xoa_username": "YOUR_XOA_USERNAME",
+  "xoa_password": "YOUR_XOA_PASSWORD",
+  "token_renew_before_days": 7,
+  "token_check_interval_hours": 6,
+  "verify_ssl": false,
+  "host": "0.0.0.0",
+  "port": 8090,
+  "allowed_actions": ["hard_reboot", "clean_reboot", "start"],
+  "cooldown_seconds": 15,
+  "vm_allow_regex": "",
+  "vm_deny_regex": "",
+  "audit_log_file": "data/audit_log.jsonl",
+  "session_secret": "",
+  "session_ttl_hours": 12,
+  "ldap": {
+    "enabled": true,
+    "server_url": "ldap://ldap.nykjsrv.cn:389",
+    "bind_dn": "uid=jumpserveronline,cn=users,cn=accounts,dc=nykjsrv,dc=cn",
+    "bind_password": "YOUR_LDAP_BIND_PASSWORD",
+    "search_base": "cn=users,cn=accounts,dc=nykjsrv,dc=cn",
+    "user_filter": "(|(cn=%(user)s)(uid=%(user)s))",
+    "attr_map": {
+      "username": "uid",
+      "name": "cn",
+      "email": "mail"
+    },
+    "use_ssl": false,
+    "connect_timeout": 8
+  },
+  "feishu": {
+    "enabled": true,
+    "app_id": "YOUR_FEISHU_APP_ID",
+    "app_secret": "YOUR_FEISHU_APP_SECRET",
+    "receive_id": "YOUR_FEISHU_CHAT_ID",
+    "receive_id_type": "chat_id"
+  }
+}

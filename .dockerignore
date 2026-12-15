@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.session_secret
+audit_log.jsonl
+data/
+.git/

@@ -1,92 +1,73 @@
-# xoa-reboot-portal
+# XOA 虚拟机应急运维台（xoa-reboot-portal）
 
+面向业务运维的轻量级 Web 控制台，用于在虚拟机出现 **OOM 死机 / 内核卡死 / SSH 失联** 时执行 **强制重启 (`hard_reboot`)**、**优雅重启 (`clean_reboot`)** 及对已关机虚拟机执行 **开机 (`start`)**，通过 **企业 LDAP** 实名认证门禁，并将每次执行记录抄送至 **飞书群** 与本地审计日志。
 
+## 核心特性
 
-## Getting started
+1. **LDAP 实名认证与会话保护**：
+   - 未登录 LDAP 前所有业务 API 均返回 `401` 拒绝访问，支持 `uid` / `cn` 登录。
+   - 操作人直接取自服务端已验证的 LDAP Session，防止伪造操作身份。
+2. **XOA Token 自动延期与自愈**：
+   - 后台守护线程每 6 小时巡检一次 XOA Token 剩余有效期；不足 `token_renew_before_days`（默认 7 天）时自动通过 `/rest/v0/users/{id}/authentication_tokens` 签发新 Token，并持久化到 `data/xoa_token_state.json`。
+   - 任意接口遇到 `401` 时自动使用配置的 XOA 账号重新签发 Token 并重试一次。
+3. **物理机 IP 展示与反查**：
+   - 并发关联 `/rest/v0/hosts`，在列表中展示每台虚拟机所属物理机 IP 及主机名，支持按 **VM IP、主机名、物理机 IP、UUID、标签** 检索，也支持空格/逗号分隔多 IP 批量定位。
+4. **防误触与实名审计**：
+   - 仅开放白名单电源动作；执行前需填写原因并输入目标虚拟机 IP 或名称进行二次确认；单台 VM 默认 15 秒冷却保护。
+   - 操作结果实时跟踪 XOA 异步 Task 状态，持久化记录到 `data/audit_log.jsonl` 并异步抄送至飞书群。
+5. **ICMP Ping 探测**：
+   - 页面支持一键对虚拟机 IP 发起 2 包 Ping 探测，辅助确认失联与重启恢复情况。
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## 目录结构
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
-
+```text
+xoa-reboot-portal/
+├── app.py                  # Flask/Gunicorn 后端、XOA 代理、LDAP 认证、飞书通知与 Token 自动续期
+├── config.example.json     # 配置文件模板（复制为 config.json 后填写凭据）
+├── Dockerfile              # 生产镜像构建文件
+├── docker-compose.yml      # Docker Compose 部署编排
+├── requirements.txt        # Python 依赖（flask, requests, ldap3）
+├── templates/index.html    # Web 控制台页面
+└── static/                 # 前端样式与逻辑（零外部 CDN 依赖）
 ```
-cd existing_repo
-git remote add origin https://git.nykjsrv.cn/zhuxx/xoa-reboot-portal.git
-git branch -M master
-git push -uf origin master
+
+## 快速部署（Docker Compose 推荐）
+
+1. 复制配置模板并填写实际凭据（`config.json` 已加入 `.gitignore`，切勿提交到仓库）：
+
+```bash
+cp config.example.json config.json
+chmod 600 config.json
+mkdir -p data
 ```
 
-## Integrate with your tools
+2. 启动服务：
 
-- [ ] [Set up project integrations](https://git.nykjsrv.cn/zhuxx/xoa-reboot-portal/-/settings/integrations)
+```bash
+docker compose up -d --build
+```
 
-## Collaborate with your team
+3. 访问控制台：`http://<部署机IP>:8090`
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Automatically merge when pipeline succeeds](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+### 本地直接运行（Python）
 
-## Test and Deploy
+```bash
+pip install -r requirements.txt
+cp config.example.json config.json
+python app.py
+```
 
-Use the built-in continuous integration in GitLab.
+## 配置说明（`config.json`）
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing(SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+| 配置项 | 说明 |
+| --- | --- |
+| `xoa_url` / `xoa_token` | XOA 地址与初始 REST API Token |
+| `xoa_username` / `xoa_password` | 用于自动续期及 401 兜底重签 Token 的 XOA 账号 |
+| `token_renew_before_days` | 提前几天自动续期（默认 `7`） |
+| `allowed_actions` | 允许的动作列表，默认 `["hard_reboot", "clean_reboot", "start"]` |
+| `cooldown_seconds` | 单台 VM 操作冷却秒数（默认 `15`） |
+| `vm_allow_regex` / `vm_deny_regex` | 可选的 VM 名称允许/禁止正则 |
+| `ldap` | LDAP 服务器地址、Bind DN/密码、搜索 Base 与属性映射 |
+| `feishu` | 飞书应用 `app_id`、`app_secret` 与目标群 `receive_id`（`chat_id`） |
 
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thank you to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+主要环境变量覆盖：`XOA_URL`、`XOA_TOKEN`、`XOA_USERNAME`、`XOA_PASSWORD`、`LDAP_BIND_PASSWORD`、`FEISHU_APP_ID`、`FEISHU_APP_SECRET`、`FEISHU_RECEIVE_ID`、`PORTAL_SESSION_SECRET`。

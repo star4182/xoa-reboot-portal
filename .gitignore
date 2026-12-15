@@ -1,0 +1,20 @@
+# 敏感配置与运行态数据（切勿提交到仓库）
+config.json
+.env
+.session_secret
+audit_log.jsonl
+xoa_token_state.json
+data/
+
+# Python 缓存与虚拟环境
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# 系统与编辑器文件
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

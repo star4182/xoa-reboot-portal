@@ -1,0 +1,13 @@
+services:
+  xoa-reboot-portal:
+    build: .
+    image: xoa-reboot-portal:latest
+    container_name: xoa-reboot-portal
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    volumes:
+      - ./config.json:/opt/xoa-portal/config.json:ro
+      - ./data:/opt/xoa-portal/data
+    environment:
+      - TZ=Asia/Shanghai
